@@ -16,7 +16,7 @@
     "name": "t3dotgg",
     "from": "2022-12-14",
     "recurring": true,
-    "totalAmount": 880,
+    "totalAmount": 900,
     "active": true,
     "url": "https://github.com/t3dotgg"
   },
@@ -92,7 +92,7 @@
     "name": "grey-software",
     "from": "2026-05-12",
     "recurring": true,
-    "totalAmount": 60,
+    "totalAmount": 70,
     "active": true,
     "url": "https://github.com/grey-software"
   },

@@ -29,10 +29,10 @@ const allSponsors = [
 
 const dayMs = 24 * 60 * 60 * 1000;
 
-// Sponsors who supported for more than a year are still shown among the current ones for 6 months after they stop
+// Sponsors who supported monthly for more than a year are still shown among the current ones for 6 months after they stop
 function isCurrent(sponsor: Sponsor) {
   if (sponsor.active) return true;
-  if (sponsor.from == null || sponsor.until == null) return false;
+  if (!sponsor.recurring || sponsor.from == null || sponsor.until == null) return false;
   const until = new Date(sponsor.until).getTime();
   return until - new Date(sponsor.from).getTime() >= 365 * dayMs && Date.now() - until <= 183 * dayMs;
 }

@@ -85,8 +85,10 @@ async function fetchGithub() {
       if (start.sponsorsTier?.isOneTime !== false) {
         amountInCents += price;
       } else {
-        const end = events.find(({ action, time }) => action === 'CANCELLED_SPONSORSHIP' && time > start.time)?.time ?? DateTime.now();
-        amountInCents += price * Math.max(1, Math.round(end.diff(start.time, 'months').months));
+        const end = events.find(({ action, time }) => action === 'CANCELLED_SPONSORSHIP' && time > start.time)?.time;
+        // Paid at the start of each month: until a cancellation (at the end of a paid month), or up to and including the current month
+        const months = end != null ? Math.round(end.diff(start.time, 'months').months) : Math.floor(DateTime.now().diff(start.time, 'months').months) + 1;
+        amountInCents += price * Math.max(1, months);
       }
     }
 
@@ -189,6 +191,7 @@ async function parsePatreon(path: string) {
 async function fetchOpenCollective() {
   const transactionSchema = z.object({
     createdAt: z.string(),
+    isRefunded: z.boolean(),
     amount: z.object({ valueInCents: z.number(), currency: z.string() }),
     fromAccount: z.object({ slug: z.string(), name: z.string().nullable() }),
   });
@@ -200,7 +203,7 @@ async function fetchOpenCollective() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        query: 'query($slug: String, $offset: Int) { account(slug: $slug) { transactions(type: CREDIT, limit: 100, offset: $offset) { totalCount nodes { createdAt amount { valueInCents currency } fromAccount { slug name } } } } }',
+        query: 'query($slug: String, $offset: Int) { account(slug: $slug) { transactions(type: CREDIT, kind: [CONTRIBUTION], limit: 100, offset: $offset) { totalCount nodes { createdAt isRefunded amount { valueInCents currency } fromAccount { slug name } } } } }',
         variables: { slug: openCollectiveSlug, offset },
       }),
     });
@@ -213,7 +216,7 @@ async function fetchOpenCollective() {
 
   // One sponsor per contributing account
   const groups = new Map<string, typeof transactions>();
-  for (const transaction of transactions) {
+  for (const transaction of transactions.filter(({ isRefunded }) => !isRefunded)) {
     assert.strictEqual(transaction.amount.currency, 'USD');
     const { slug } = transaction.fromAccount;
     groups.set(slug, [...(groups.get(slug) ?? []), transaction]);
