@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { DateTime } from 'luxon';
@@ -8,97 +9,100 @@ import { Sponsor } from './src/types';
 
 const outputPath = 'src/pages/thanks/sponsors.json';
 
-const githubPath = process.argv[2];
-const patreonPath = process.argv[3];
-const openCollectivePath = process.argv[4];
-assert(githubPath, 'Missing GitHub sponsorships JSON path argument');
+// GitHub and Open Collective are fetched from their APIs. Patreon has no simple API, so its members CSV is passed as the only argument.
+const patreonPath = process.argv[2];
 assert(patreonPath, 'Missing Patreon members CSV path argument');
-assert(openCollectivePath, 'Missing Open Collective CSV path argument');
+
+const openCollectiveSlug = 'losslesscut';
 
 
-function median(arr: number[]) {
-  if (arr.length === 0) return undefined;
-
-  // 1. Sort numerically in ascending order without mutating original array
-  const sorted = [...arr].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-
-  // 2. If odd, return middle. If even, return average of the two middle elements.
-  return sorted.length % 2 !== 0
-    ? sorted[mid]
-    : (sorted[mid - 1]! + sorted[mid]!) / 2;
+// Uses the token of the GitHub CLI (`gh`), which needs the read:user scope: gh auth refresh -h github.com -s read:user
+async function githubGraphql(query: string, variables: Record<string, unknown>) {
+  const token = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim();
+  const response = await fetch('https://api.github.com/graphql', {
+    method: 'POST',
+    headers: { authorization: `bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  });
+  assert(response.ok, `GitHub API: ${response.status}`);
+  const { data, errors } = await response.json() as { data?: unknown, errors?: { message: string }[] };
+  assert(errors == null, `GitHub API: ${errors?.map((e) => e.message).join('; ')}`);
+  return data;
 }
 
-async function parseGithub(path: string) {
-  const githubSponsorshipSchema = z.object({
-    sponsor_handle: z.string(),
-    sponsor_profile_name: z.string().nullable(),
-    sponsor_public_email: z.string().nullable(),
-    sponsorship_started_on: z.string(),
-    is_public: z.boolean(),
-    is_yearly: z.boolean(),
-    transactions: z.array(z.object({
-      transaction_id: z.string(),
-      tier_name: z.string(),
-      tier_monthly_amount: z.string(),
-      processed_amount: z.string(),
-      is_prorated: z.boolean(),
-      status: z.string(),
-      transaction_date: z.string(),
-      billing_country: z.string().nullable(),
-      billing_region: z.string().nullable(),
-      vat: z.string().nullable(),
-    })),
-    payment_source: z.string(),
-    metadata: z.record(z.unknown()),
-  }).array();
+// Fetches all pages of a connection on the viewer
+async function githubFetchAll<T>(field: string, args: string, nodeFields: string) {
+  const nodes: T[] = [];
+  let after: string | null = null;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const data = await githubGraphql(`query($after: String) { viewer { ${field}(first: 100, after: $after${args}) { pageInfo { hasNextPage endCursor } nodes { ${nodeFields} } } } }`, { after }) as { viewer: Record<string, { pageInfo: { hasNextPage: boolean, endCursor: string }, nodes: T[] }> };
+    const connection = data.viewer[field];
+    assert(connection);
+    nodes.push(...connection.nodes);
+    if (!connection.pageInfo.hasNextPage) return nodes;
+    after = connection.pageInfo.endCursor;
+  }
+}
 
-  const githubSponsorships = githubSponsorshipSchema.parse(JSON.parse(await readFile(path, 'utf8')));
+const githubLogin = '... on User { login } ... on Organization { login }';
 
-  const githubSponsors: Sponsor[] = githubSponsorships.flatMap((s) => {
-    if (!s.is_public) return [];
+async function fetchGithub() {
+  // Current or last sponsorship per sponsor: whether it's public and active
+  const sponsorships = z.object({
+    isActive: z.boolean(),
+    isOneTimePayment: z.boolean(),
+    privacyLevel: z.enum(['PUBLIC', 'PRIVATE']),
+    sponsorEntity: z.object({ login: z.string() }).nullable(), // null for a deleted account
+  }).array().parse(await githubFetchAll('sponsorshipsAsMaintainer', ', includePrivate: true, activeOnly: false', `isActive isOneTimePayment privacyLevel sponsorEntity { ${githubLogin} }`));
 
-    // eslint-disable-next-line camelcase
-    const transactions = s.transactions.map(({ transaction_date, processed_amount: amount, ...t }) => {
-      const currency = amount[0];
-      assert(currency === '$', `Unexpected currency: ${currency}`);
-      return {
-        ...t,
-        transactionDate: new Date(transaction_date),
-        amount: parseFloat(amount.slice(1)),
-      };
-    });
+  // Every new and cancelled sponsorship since the start. GitHub's API doesn't give the amounts paid to an OAuth token like the CLI's
+  // (lifetimeReceivedSponsorshipValues comes back empty), so they're calculated from these: each one-time payment, and the monthly
+  // price for each month of a monthly sponsorship. That's close, but tier changes and failed payments aren't counted.
+  const activities = z.object({
+    action: z.enum(['NEW_SPONSORSHIP', 'CANCELLED_SPONSORSHIP']),
+    timestamp: z.string(),
+    sponsor: z.object({ login: z.string() }).nullable(),
+    sponsorsTier: z.object({ monthlyPriceInCents: z.number(), isOneTime: z.boolean() }).nullable(),
+  }).array().parse(await githubFetchAll('sponsorsActivities', ', period: ALL, actions: [NEW_SPONSORSHIP, CANCELLED_SPONSORSHIP]', `action timestamp sponsor { ${githubLogin} } sponsorsTier { monthlyPriceInCents isOneTime }`));
 
-    if (transactions[0] == null) return [];
+  const githubSponsors: Sponsor[] = sponsorships.flatMap(({ isActive, isOneTimePayment, privacyLevel, sponsorEntity }) => {
+    // Private sponsors don't want to be listed
+    if (privacyLevel !== 'PUBLIC' || sponsorEntity == null) return [];
+    const { login } = sponsorEntity;
 
-    const latestTransaction = transactions.reduce((latest, current) => (
-      current.transactionDate > latest.transactionDate ? current : latest
-    ), transactions[0]);
+    const events = activities.filter(({ sponsor }) => sponsor?.login === login).map((activity) => {
+      const time = DateTime.fromISO(activity.timestamp);
+      assert(time.isValid);
+      return { ...activity, time };
+    }).sort((a, b) => a.time.toMillis() - b.time.toMillis());
+    const starts = events.filter(({ action }) => action === 'NEW_SPONSORSHIP');
+    if (starts[0] == null) return [];
 
-    const from = DateTime.fromISO(s.sponsorship_started_on);
-    assert(from.isValid);
+    let amountInCents = 0;
+    for (const start of starts) {
+      const price = start.sponsorsTier?.monthlyPriceInCents ?? 0;
+      if (start.sponsorsTier?.isOneTime !== false) {
+        amountInCents += price;
+      } else {
+        const end = events.find(({ action, time }) => action === 'CANCELLED_SPONSORSHIP' && time > start.time)?.time ?? DateTime.now();
+        amountInCents += price * Math.max(1, Math.round(end.diff(start.time, 'months').months));
+      }
+    }
 
-    const latestTransactionDateTime = DateTime.fromJSDate(latestTransaction.transactionDate);
-    const until = DateTime.now().diff(latestTransactionDateTime).as('months') < 1 ? undefined : latestTransactionDateTime.plus({ months: 1 });
-
-    const tierMatch = latestTransaction.tier_name.match(/^\$(\d+) a month$/);
-    const active = tierMatch != null && until == null;
-    const totalAmount = transactions.reduce((sum, t) => sum + t.amount, 0);
-
-    const medianAmount = median(transactions.map((t) => t.amount));
-    assert(medianAmount != null);
+    const active = isActive && !isOneTimePayment;
+    const until = active ? undefined : events.at(-1)!.time;
 
     return [{
-      id: `github_${s.sponsor_handle}`,
+      id: `github_${login}`,
       type: 'github',
-      name: s.sponsor_handle,
-      from: from.toISODate(),
+      name: login,
+      from: starts[0].time.toISODate()!,
       until: until?.toISODate() ?? undefined,
-      recurring: transactions.length > 1,
-      // medianAmount,
-      totalAmount,
+      recurring: starts.some(({ sponsorsTier }) => sponsorsTier?.isOneTime === false),
+      totalAmount: amountInCents / 100,
       active,
-      url: `https://github.com/${s.sponsor_handle}`,
+      url: `https://github.com/${login}`,
     }];
   });
 
@@ -181,94 +185,67 @@ async function parsePatreon(path: string) {
   return patreonMembers;
 }
 
-async function parseOpenCollective(path: string) {
-  const records: Record<string, string>[] = csvParse(await readFile(path, 'utf8'), { columns: true, skip_empty_lines: true, trim: true });
-
-  const openCollectiveRowSchema = z.object({
-    'Effective Date & Time': z.string(),
-    'Transaction ID': z.string(),
-    Description: z.string(),
-    'Credit/Debit': z.enum(['CREDIT', 'DEBIT']),
-    Kind: z.string(),
-    'Group ID': z.string(),
-    'Amount Single Column': z.string(),
-    Currency: z.string(),
-    'Is Reverse': z.string(),
-    'Is Reversed': z.string(),
-    'Reverse Transaction ID': z.string(),
-    'Account Handle': z.string(),
-    'Account Name': z.string(),
-    'Opposite Account Handle': z.string(),
-    'Opposite Account Name': z.string(),
-    'Payment Processor': z.string(),
-    'Payment Method': z.string(),
-    'Contribution Memo': z.string(),
+// Open Collective's API is public, so this needs no login
+async function fetchOpenCollective() {
+  const transactionSchema = z.object({
+    createdAt: z.string(),
+    amount: z.object({ valueInCents: z.number(), currency: z.string() }),
+    fromAccount: z.object({ slug: z.string(), name: z.string().nullable() }),
   });
 
-  const parsed = records.map((r) => openCollectiveRowSchema.parse(r));
-
-  // Keep only credit transactions
-  const credits = parsed.filter((r) => r['Credit/Debit'] === 'CREDIT');
-
-  // Ensure currency is USD where present
-  for (const r of credits) {
-    assert.strictEqual(r['Currency'], 'USD');
+  const transactions: z.infer<typeof transactionSchema>[] = [];
+  for (let offset = 0; ; offset += 100) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await fetch('https://api.opencollective.com/graphql/v2', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query($slug: String, $offset: Int) { account(slug: $slug) { transactions(type: CREDIT, limit: 100, offset: $offset) { totalCount nodes { createdAt amount { valueInCents currency } fromAccount { slug name } } } } }',
+        variables: { slug: openCollectiveSlug, offset },
+      }),
+    });
+    assert(response.ok, `Open Collective API: ${response.status}`);
+    // eslint-disable-next-line no-await-in-loop
+    const { data } = z.object({ data: z.object({ account: z.object({ transactions: z.object({ totalCount: z.number(), nodes: transactionSchema.array() }) }) }) }).parse(await response.json());
+    transactions.push(...data.account.transactions.nodes);
+    if (transactions.length >= data.account.transactions.totalCount || data.account.transactions.nodes.length === 0) break;
   }
 
-  // Group by Opposite Account Handle (fallback to Opposite Account Name or Account Handle)
-  const groups = new Map<string, typeof parsed[0][]>();
-  for (const r of credits) {
-    const handle = r['Opposite Account Handle'];
-    assert(handle);
-    if (!groups.has(handle)) groups.set(handle, []);
-    groups.get(handle)!.push(r);
+  // One sponsor per contributing account
+  const groups = new Map<string, typeof transactions>();
+  for (const transaction of transactions) {
+    assert.strictEqual(transaction.amount.currency, 'USD');
+    const { slug } = transaction.fromAccount;
+    groups.set(slug, [...(groups.get(slug) ?? []), transaction]);
   }
 
-  const sponsors: Sponsor[] = [];
-
-  groups.forEach((recs, handle) => {
-    const firstRow = recs[0];
-    if (firstRow == null) return;
-
-    const amounts = recs.map((r) => amountStringToNumber(r['Amount Single Column']));
-    if (amounts.length === 0) return;
-
-    const totalAmount = amounts.reduce((s, a) => s + a, 0);
-    const medianAmount = median(amounts);
-    assert(medianAmount != null);
-
-    const datetimes = recs.map((r) => DateTime.fromISO(r['Effective Date & Time']));
+  const sponsors: Sponsor[] = [...groups.entries()].map(([slug, contributions]) => {
+    const datetimes = contributions.map(({ createdAt }) => DateTime.fromISO(createdAt));
     assert(datetimes.every((d) => d.isValid), 'Invalid date in Open Collective data');
-
-    if (datetimes.length === 0) return;
-
     const earliest = datetimes.reduce((a, b) => (a < b ? a : b));
     const latest = datetimes.reduce((a, b) => (a > b ? a : b));
 
     const until = DateTime.now().diff(latest).as('months') < 1 ? undefined : latest.plus({ months: 1 });
-    const active = until == null;
 
-    const from = earliest.toISODate();
-
-    sponsors.push({
-      id: `opencollective_${handle}`,
+    return {
+      id: `opencollective_${slug}`,
       type: 'opencollective',
-      name: firstRow['Opposite Account Name'] || firstRow['Opposite Account Handle'],
-      from,
+      // Guests without a name (their slug is like guest-1234abcd)
+      name: contributions[0]!.fromAccount.name || (slug.startsWith('guest-') ? 'Guest' : slug),
+      from: earliest.toISODate(),
       until: until?.toISODate() ?? undefined,
-      recurring: recs.length > 1,
-      // medianAmount,
-      totalAmount,
-      active,
-      url: `https://opencollective.com/${encodeURIComponent(handle)}`,
-    });
+      recurring: contributions.length > 1,
+      totalAmount: contributions.reduce((sum, { amount }) => sum + amount.valueInCents, 0) / 100,
+      active: until == null,
+      url: `https://opencollective.com/${encodeURIComponent(slug)}`,
+    };
   });
 
   return sponsors;
 }
 
-const githubSponsors = await parseGithub(githubPath);
+const githubSponsors = await fetchGithub();
 const patreonMembers = await parsePatreon(patreonPath);
-const openCollectiveSponsors = await parseOpenCollective(openCollectivePath);
+const openCollectiveSponsors = await fetchOpenCollective();
 
 await writeFile(outputPath, JSON.stringify([...githubSponsors, ...patreonMembers, ...openCollectiveSponsors], null, 2), 'utf8');
