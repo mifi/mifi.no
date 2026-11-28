@@ -1,0 +1,126 @@
+.card {
+  --gold: #d9b26a;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 640px;
+  margin: 40px auto 20px;
+  padding: 44px 28px 36px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  border: 1px solid rgba(217, 178, 106, 0.2);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.92);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(217, 178, 106, 0.22), transparent 60%),
+    radial-gradient(ellipse at 50% 120%, rgba(60, 90, 140, 0.35), transparent 60%),
+    #0a0b0f;
+  box-shadow: 0 20px 50px rgba(10, 11, 15, 0.35);
+}
+
+.markLink {
+  display: inline-block;
+  line-height: 0;
+}
+
+.ring,
+.rune {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: carve 0.8s ease-in-out forwards;
+}
+
+.rune {
+  animation-duration: 0.6s;
+  animation-delay: 0.6s;
+}
+
+@keyframes carve {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring,
+  .rune {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+.title {
+  margin: 14px 0 0;
+  font-size: 42px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+}
+
+.title a {
+  color: #fff;
+  text-decoration: none;
+}
+
+.beta {
+  margin-left: 8px;
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  vertical-align: super;
+}
+
+.meaning {
+  margin-top: 4px;
+  font-size: 13px;
+  font-style: italic;
+  color: rgba(217, 178, 106, 0.75);
+}
+
+.pitch {
+  margin: 22px auto 0;
+  max-width: 440px;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.play {
+  display: inline-block;
+  margin-top: 26px;
+  padding: 12px 34px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #0a0b0f !important;
+  font-size: 17px;
+  font-weight: 600;
+  text-decoration: none !important;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.play:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(217, 178, 106, 0.45);
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ticks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tick {
+  color: var(--gold);
+  font-size: 11px;
+}
