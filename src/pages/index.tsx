@@ -100,7 +100,7 @@ export default function Home() {
               </a>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ marginTop: 5 }}>
-                  <a href="https://losslesscut.app/" target="_blank" rel="noopener noreferrer" className={styles['nicelink']} style={{ fontSize: 30, fontWeight: 300 }}>
+                  <a href="https://losslesscut.app/" target="_blank" rel="noopener noreferrer" className={styles['appTitle']}>
                     LosslessCut
                   </a>
                 </div>

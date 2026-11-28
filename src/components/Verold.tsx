@@ -1,5 +1,4 @@
-import { FaCheck } from 'react-icons/fa';
-
+import pageStyles from '../pages/index.module.css';
 import styles from './Verold.module.css';
 
 const url = 'https://verold.app/';
@@ -16,26 +15,20 @@ function VeroldMark({ size }: { size: number }) {
 
 export default function Verold() {
   return (
-    <section className={styles['card']}>
-      <a href={url} target="_blank" rel="noopener noreferrer" className={styles['markLink']}>
-        <VeroldMark size={88} />
+    <section className={styles['section']}>
+      <a href={url} target="_blank" rel="noopener noreferrer" className={styles['badge']}>
+        <VeroldMark size={64} />
       </a>
 
-      <h2 className={styles['title']}>
-        <a href={url} target="_blank" rel="noopener noreferrer">Verold</a>
-        <span className={styles['beta']}>beta</span>
-      </h2>
-      <div className={styles['tagline']}>If GTA, Flight Simulator and Google Maps had a baby</div>
+      <div className={styles['title']}>
+        <a href={url} target="_blank" rel="noopener noreferrer" className={pageStyles['appTitle']}>Verold</a>
+      </div>
 
-      <p className={styles['pitch']}>The open world where you play in the real one.<br />Think of any place on Earth, and go there now.</p>
+      <p className={styles['tagline']}>If GTA, Flight Simulator and Google Maps had a baby</p>
+      <p className={styles['description']}>The open world simulator where you can explore the whole planet</p>
+      <div className={styles['limits']}>without limits</div>
 
       <a href={url} target="_blank" rel="noopener noreferrer" className={styles['play']}>Play now</a>
-
-      <ul className={styles['ticks']}>
-        {['Runs in your browser', 'No download', 'Free'].map((what) => (
-          <li key={what}><FaCheck className={styles['tick']} />{what}</li>
-        ))}
-      </ul>
     </section>
   );
 }
