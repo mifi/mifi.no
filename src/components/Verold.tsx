@@ -25,7 +25,7 @@ export default function Verold() {
         <a href={url} target="_blank" rel="noopener noreferrer">Verold</a>
         <span className={styles['beta']}>beta</span>
       </h2>
-      <div className={styles['meaning']}>veröld: Old Norse for “the world”</div>
+      <div className={styles['tagline']}>If GTA, Flight Simulator and Google Maps had a baby</div>
 
       <p className={styles['pitch']}>The open world where you play in the real one.<br />Think of any place on Earth, and go there now.</p>
 

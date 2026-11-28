@@ -4,7 +4,7 @@
   overflow: hidden;
   width: 100%;
   max-width: 640px;
-  margin: 40px auto 20px;
+  margin: 40px auto 80px;
   padding: 44px 28px 36px;
   box-sizing: border-box;
   border-radius: 18px;
@@ -70,11 +70,11 @@
   vertical-align: super;
 }
 
-.meaning {
-  margin-top: 4px;
-  font-size: 13px;
+.tagline {
+  margin-top: 8px;
+  font-size: 15px;
   font-style: italic;
-  color: rgba(217, 178, 106, 0.75);
+  color: rgba(217, 178, 106, 0.85);
 }
 
 .pitch {
