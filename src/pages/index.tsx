@@ -4,6 +4,7 @@ import Link from '@docusaurus/Link';
 import { FaGithub, FaNpm } from 'react-icons/fa';
 import { useCallback, useRef } from 'react';
 
+import Verold from '../components/Verold';
 import styles from './index.module.css';
 import NorwayFlag from './norway.svg';
 import PalestineFlag from './palestine.svg';
@@ -91,6 +92,8 @@ export default function Home() {
           </div>
 
           <div style={{ padding: '0 20px', width: '100%', boxSizing: 'border-box' }}>
+            <Verold />
+
             <div style={{ margin: '40px 0', display: 'flex', alignItems: 'center', flexDirection: 'column' }}>
               <a href="https://losslesscut.app/" target="_blank" rel="noopener noreferrer">
                 <img src="https://static.mifi.no/losslesscut.svg" alt="LosslessCut" style={{ width: 100, marginBottom: 10 }} />
